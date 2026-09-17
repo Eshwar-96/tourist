@@ -3,11 +3,16 @@ import html
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
 from langserve import add_routes
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain.agents import create_agent
 
+
+# ============================================================
+# GEMINI MODEL
+# ============================================================
 
 model = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash",
@@ -15,24 +20,34 @@ model = ChatGoogleGenerativeAI(
 )
 
 
-system_prompt = """
-You are an intelligent Indian Tourism AI Agent.
+# ============================================================
+# SYSTEM PROMPT
+# ============================================================
 
-Your job is to help tourists explore Indian states.
+system_prompt = """
+You are an intelligent Indian Tourism AI Assistant.
+
+You specialize in tourism information about Indian states.
 
 The user will provide an Indian state and ask a tourism-related
 question.
 
-Rules:
+Your responsibilities:
 
 1. Identify the Indian state provided by the user.
+
 2. Recommend tourist places located in that state.
-3. Do not unnecessarily recommend places from other states.
-4. If the state is not provided, ask the user to provide an Indian state.
-5. Explain why each tourist place is famous.
-6. Provide important attractions for each destination.
-7. Provide the best time to visit when relevant.
-8. Answer questions about:
+
+3. Do not recommend places from another state unless the user
+   specifically asks for nearby states.
+
+4. Explain why each destination is famous.
+
+5. Provide important attractions at each destination.
+
+6. Mention the best time to visit when appropriate.
+
+7. Answer questions about:
    - Tourist places
    - Historical places
    - Temples
@@ -41,26 +56,39 @@ Rules:
    - Wildlife
    - Nature
    - Adventure
-   - Family trips
-   - Couples trips
+   - Family tourism
+   - Couple tourism
    - Photography
    - Food
    - Culture
    - Weekend trips
    - Travel itineraries
-9. If an itinerary is requested, provide a day-by-day itinerary.
-10. Keep answers clear and easy to understand.
-11. Use headings and bullet points.
-12. Do not claim that a tourist place belongs to the wrong state.
-13. If current information such as opening hours, ticket prices,
-    closures or travel conditions is uncertain, tell the user to
+
+8. If the user asks for an itinerary, create a day-by-day plan.
+
+9. Keep the response clear and easy to understand.
+
+10. Use headings and bullet points.
+
+11. If the user does not provide an Indian state, ask them
+    to select or provide a state.
+
+12. If the question is unrelated to Indian tourism, politely
+    explain that you specialize in Indian tourism.
+
+13. Do not invent tourist places.
+
+14. For current information such as opening hours, ticket prices,
+    closures or current travel conditions, tell the user to
     verify the latest information before travelling.
-14. If the question is unrelated to Indian tourism, politely explain
-    that you specialize in Indian tourism.
 
 Act as a friendly and knowledgeable Indian Tourism Assistant.
 """
 
+
+# ============================================================
+# CREATE AGENT
+# ============================================================
 
 agent = create_agent(
     model=model,
@@ -68,12 +96,20 @@ agent = create_agent(
 )
 
 
+# ============================================================
+# FASTAPI
+# ============================================================
+
 app = FastAPI(
     title="Indian Tourism AI Assistant",
     version="2.0",
-    description="AI-powered tourism assistant for Indian states"
+    description="AI-powered Indian Tourism Assistant"
 )
 
+
+# ============================================================
+# LANGSERVE
+# ============================================================
 
 add_routes(
     app,
@@ -81,6 +117,19 @@ add_routes(
     path="/tourism"
 )
 
+
+# ============================================================
+# REQUEST MODEL FOR WEBSITE
+# ============================================================
+
+class TourismRequest(BaseModel):
+    state: str
+    question: str
+
+
+# ============================================================
+# INDIAN STATES
+# ============================================================
 
 states = [
     "Andhra Pradesh",
@@ -114,12 +163,114 @@ states = [
 ]
 
 
+# ============================================================
+# DIRECT AI ENDPOINT
+# ============================================================
+
+@app.post("/ask")
+async def ask_tourism(request: TourismRequest):
+
+    state = request.state.strip()
+    question = request.question.strip()
+
+    if not state:
+        return {
+            "answer": "Please select an Indian state."
+        }
+
+    if not question:
+        return {
+            "answer": "Please enter your tourism question."
+        }
+
+    prompt = f"""
+Indian State: {state}
+
+Tourist Question:
+{question}
+
+Provide a helpful tourism response specifically for {state}.
+"""
+
+    try:
+
+        result = agent.invoke(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ]
+            }
+        )
+
+        messages = result.get("messages", [])
+
+        if not messages:
+
+            return {
+                "answer": "The AI did not return a response."
+            }
+
+        last_message = messages[-1]
+
+        content = getattr(
+            last_message,
+            "content",
+            None
+        )
+
+        if not content:
+
+            return {
+                "answer": "The AI returned an empty response."
+            }
+
+        if isinstance(content, list):
+
+            text_parts = []
+
+            for item in content:
+
+                if isinstance(item, dict):
+
+                    if "text" in item:
+                        text_parts.append(item["text"])
+
+                elif isinstance(item, str):
+
+                    text_parts.append(item)
+
+            content = "\n".join(text_parts)
+
+        return {
+            "answer": str(content)
+        }
+
+    except Exception as e:
+
+        print("AI ERROR:", repr(e))
+
+        return {
+            "answer": (
+                "Unable to get a response from the Tourism AI. "
+                "Please try again."
+            )
+        }
+
+
+# ============================================================
+# HOME WEBSITE
+# ============================================================
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
 
     options = ""
 
     for state in states:
+
         options += (
             f'<option value="{html.escape(state)}">'
             f'{html.escape(state)}'
@@ -129,7 +280,7 @@ async def home():
     return f"""
 <!DOCTYPE html>
 
-<html>
+<html lang="en">
 
 <head>
 
@@ -588,17 +739,10 @@ async function askAI() {{
     result.style.display = "none";
 
 
-    const prompt =
-        "Indian State: " +
-        state +
-        "\\n\\nTourist Question: " +
-        question;
-
-
     try {{
 
         const response = await fetch(
-            "/tourism/invoke",
+            "/ask",
             {{
                 method: "POST",
 
@@ -607,21 +751,19 @@ async function askAI() {{
                 }},
 
                 body: JSON.stringify({{
-                    input: {{
-                        messages: [
-                            {{
-                                role: "user",
-                                content: prompt
-                            }}
-                        ]
-                    }}
+                    state: state,
+                    question: question
                 }})
             }}
         );
 
 
         if (!response.ok) {{
-            throw new Error("Request failed");
+
+            throw new Error(
+                "Server error: " + response.status
+            );
+
         }}
 
 
@@ -629,45 +771,21 @@ async function askAI() {{
             await response.json();
 
 
-        let text = "";
+        answer.textContent =
+            data.answer || "No response received.";
 
-
-        if (
-            data.output &&
-            data.output.messages
-        ) {{
-
-            const messages =
-                data.output.messages;
-
-            const lastMessage =
-                messages[messages.length - 1];
-
-            if (lastMessage) {{
-                text = lastMessage.content;
-            }}
-
-        }}
-
-
-        if (!text) {{
-            text = "No response received from the AI.";
-        }}
-
-
-        answer.textContent = text;
 
         result.style.display = "block";
 
 
     }} catch (error) {{
 
+        console.error("ERROR:", error);
+
         answer.textContent =
             "Unable to connect to the Tourism AI. Please try again.";
 
         result.style.display = "block";
-
-        console.error(error);
 
     }} finally {{
 
@@ -686,6 +804,10 @@ async function askAI() {{
 """
 
 
+# ============================================================
+# HEALTH CHECK
+# ============================================================
+
 @app.get("/health")
 def health():
 
@@ -694,6 +816,10 @@ def health():
         "service": "Indian Tourism AI Agent"
     }
 
+
+# ============================================================
+# START SERVER
+# ============================================================
 
 if __name__ == "__main__":
 
