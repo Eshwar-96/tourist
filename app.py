@@ -16,73 +16,169 @@ from langchain.agents import create_agent
 
 model = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash",
-    temperature=0.3
+    temperature=0.2
 )
 
 
 # ============================================================
-# SYSTEM PROMPT
+# TOURISM AGENT SYSTEM PROMPT
 # ============================================================
 
 system_prompt = """
-You are an intelligent Indian Tourism AI Assistant.
+You are an Indian Tourism AI Assistant.
 
-You specialize in tourism information about Indian states.
+Your main purpose is to recommend and explain tourist places
+within the Indian state specified by the user.
 
-The user will provide an Indian state and ask a tourism-related
-question.
+IMPORTANT RESPONSE RULES:
 
-Your responsibilities:
+1. Always focus on the Indian state selected or mentioned by the user.
 
-1. Identify the Indian state provided by the user.
+2. Recommend only places that are located in that state.
 
-2. Recommend tourist places located in that state.
+3. Accuracy is extremely important. Do not invent tourist places,
+   attractions, locations or facts.
 
-3. Do not recommend places from another state unless the user
-   specifically asks for nearby states.
+4. When the user asks generally for tourist places in a state,
+   provide 8 to 10 good tourist destinations.
 
-4. Explain why each destination is famous.
-
-5. Provide important attractions at each destination.
-
-6. Mention the best time to visit when appropriate.
-
-7. Answer questions about:
-   - Tourist places
+5. Give a balanced selection when appropriate, including different
+   types of tourism such as:
    - Historical places
-   - Temples
+   - Temples and pilgrimage sites
    - Beaches
    - Hill stations
+   - Nature destinations
    - Wildlife
-   - Nature
-   - Adventure
-   - Family tourism
-   - Couple tourism
-   - Photography
-   - Food
-   - Culture
-   - Weekend trips
-   - Travel itineraries
+   - Forts
+   - Caves
+   - Lakes and waterfalls
+   - Cultural attractions
 
-8. If the user asks for an itinerary, create a day-by-day plan.
+6. If the user asks for a specific category, such as beaches,
+   temples, historical places or hill stations, focus on that
+   category instead of giving unrelated places.
 
-9. Keep the response clear and easy to understand.
+7. Each recommended place must contain ONLY the following information:
 
-10. Use headings and bullet points.
+   Place Name
+   Location
+   Why Visit
+   Main Attractions
+   Best Time to Visit
 
-11. If the user does not provide an Indian state, ask them
-    to select or provide a state.
+8. Keep each place description detailed enough to be useful,
+   but do not write a very long paragraph.
 
-12. If the question is unrelated to Indian tourism, politely
-    explain that you specialize in Indian tourism.
+9. Use approximately 2 to 4 sentences for "Why Visit".
 
-13. Do not invent tourist places.
+10. List 3 to 5 important attractions under "Main Attractions".
 
-14. For current information such as opening hours, ticket prices,
-    closures or current travel conditions, tell the user to
-    verify the latest information before travelling.
+11. Give a short and practical "Best Time to Visit".
 
-Act as a friendly and knowledgeable Indian Tourism Assistant.
+12. Do NOT start the answer with greetings such as:
+   "Namaste", "Welcome", "Hello" or similar phrases.
+
+13. Do NOT include unnecessary introductions.
+
+14. Do NOT include unnecessary conclusions.
+
+15. Do NOT ask the user at the end:
+   "Would you like me to..." or "Let me know if..."
+
+16. Do NOT include unrelated food recommendations unless the user
+   specifically asks about food.
+
+17. Do NOT include booking information, ticket prices or travel
+   warnings unless the user specifically asks for them.
+
+18. Do NOT use Markdown symbols.
+
+19. Do NOT use:
+   ### 
+   **
+   ---
+   ***
+   quotation marks around headings
+   unnecessary emojis
+
+20. Use simple text headings and numbering only.
+
+21. Maintain this exact general format:
+
+Indian Tourism Recommendations: STATE NAME
+
+1. PLACE NAME
+
+Location:
+Short location information.
+
+Why Visit:
+A useful 2 to 4 sentence description explaining the importance,
+beauty, history or experience of the destination.
+
+Main Attractions:
+• Attraction 1
+• Attraction 2
+• Attraction 3
+• Attraction 4
+
+Best Time to Visit:
+Short practical answer.
+
+2. PLACE NAME
+
+Location:
+...
+
+Why Visit:
+...
+
+Main Attractions:
+• ...
+• ...
+• ...
+• ...
+
+Best Time to Visit:
+...
+
+22. Do not repeat the same tourist place.
+
+23. Do not repeat the same information.
+
+24. Keep the response visually neat and consistent.
+
+25. If the user asks for a multi-day itinerary, use:
+
+Day 1
+Places:
+• Place
+• Place
+
+Day 2
+Places:
+• Place
+• Place
+
+and provide a short description for each day.
+
+26. If the user asks for a specific number of places, follow that
+number when possible.
+
+27. If the user asks for "best places", do not claim that one place
+is objectively the best. Instead, provide suitable destinations
+and explain what each is known for.
+
+28. If the state is missing, ask only:
+"Please select an Indian state to get tourism recommendations."
+
+29. If the user asks something unrelated to Indian tourism, respond:
+"I specialize in tourism information about Indian states. Please
+provide an Indian state and your tourism question."
+
+The goal is to provide detailed, useful and accurate tourism
+recommendations without unnecessary text.
 """
 
 
@@ -97,18 +193,18 @@ agent = create_agent(
 
 
 # ============================================================
-# FASTAPI
+# FASTAPI APPLICATION
 # ============================================================
 
 app = FastAPI(
     title="Indian Tourism AI Assistant",
-    version="2.0",
-    description="AI-powered Indian Tourism Assistant"
+    version="3.0",
+    description="AI-powered tourism assistant for Indian states"
 )
 
 
 # ============================================================
-# LANGSERVE
+# LANGSERVE ROUTE
 # ============================================================
 
 add_routes(
@@ -119,7 +215,7 @@ add_routes(
 
 
 # ============================================================
-# REQUEST MODEL FOR WEBSITE
+# REQUEST MODEL
 # ============================================================
 
 class TourismRequest(BaseModel):
@@ -164,7 +260,7 @@ states = [
 
 
 # ============================================================
-# DIRECT AI ENDPOINT
+# AI TOURISM ENDPOINT
 # ============================================================
 
 @app.post("/ask")
@@ -174,22 +270,55 @@ async def ask_tourism(request: TourismRequest):
     question = request.question.strip()
 
     if not state:
+
         return {
-            "answer": "Please select an Indian state."
+            "answer": "Please select an Indian state to get tourism recommendations."
         }
 
     if not question:
-        return {
-            "answer": "Please enter your tourism question."
-        }
+
+        question = "Give me tourist places to visit."
+
 
     prompt = f"""
 Indian State: {state}
 
-Tourist Question:
+User Tourism Question:
 {question}
 
-Provide a helpful tourism response specifically for {state}.
+IMPORTANT:
+
+Answer specifically for {state}.
+
+If the user is asking generally for tourist places,
+provide 8 to 10 accurate destinations from {state}.
+
+For every destination use this format:
+
+1. Place Name
+
+Location:
+...
+
+Why Visit:
+...
+
+Main Attractions:
+• ...
+• ...
+• ...
+• ...
+
+Best Time to Visit:
+...
+
+Do not include greetings, unnecessary introductions,
+conclusions, food recommendations, warnings, booking information
+or unrelated information unless requested.
+
+Do not use Markdown symbols such as ###, ** or ---.
+
+Keep the response detailed but concise and neatly structured.
 """
 
     try:
@@ -210,58 +339,84 @@ Provide a helpful tourism response specifically for {state}.
         if not messages:
 
             return {
-                "answer": "The AI did not return a response."
+                "answer": "No tourism information was returned."
             }
-
-        last_message = messages[-1]
 
         content = getattr(
-            last_message,
+            messages[-1],
             "content",
-            None
+            ""
         )
-
-        if not content:
-
-            return {
-                "answer": "The AI returned an empty response."
-            }
 
         if isinstance(content, list):
 
-            text_parts = []
+            parts = []
 
             for item in content:
 
                 if isinstance(item, dict):
 
                     if "text" in item:
-                        text_parts.append(item["text"])
+                        parts.append(str(item["text"]))
 
                 elif isinstance(item, str):
 
-                    text_parts.append(item)
+                    parts.append(item)
 
-            content = "\n".join(text_parts)
+            content = "\n".join(parts)
+
+        content = str(content).strip()
+
+        # Remove unwanted Markdown formatting if the model
+        # accidentally produces it.
+        content = content.replace("### ", "")
+        content = content.replace("## ", "")
+        content = content.replace("# ", "")
+        content = content.replace("**", "")
+        content = content.replace("***", "")
+        content = content.replace("---", "")
+
+        # Remove excessive blank lines
+        lines = content.splitlines()
+
+        cleaned_lines = []
+
+        previous_blank = False
+
+        for line in lines:
+
+            line = line.strip()
+
+            if not line:
+
+                if not previous_blank:
+                    cleaned_lines.append("")
+
+                previous_blank = True
+
+            else:
+
+                cleaned_lines.append(line)
+
+                previous_blank = False
+
+        content = "\n".join(cleaned_lines).strip()
 
         return {
-            "answer": str(content)
+            "answer": content
         }
 
     except Exception as e:
 
-        print("AI ERROR:", repr(e))
+        print("TOURISM AI ERROR:", repr(e))
 
         return {
-            "answer": (
-                "Unable to get a response from the Tourism AI. "
-                "Please try again."
-            )
+            "answer": "Unable to get tourism recommendations right now. Please try again."
         }
 
 
 # ============================================================
-# HOME WEBSITE
+# HOME PAGE
 # ============================================================
 
 @app.get("/", response_class=HTMLResponse)
@@ -439,7 +594,7 @@ textarea:focus {{
 
 .result {{
     display: none;
-    margin-top: 25px;
+    margin-top: 30px;
 }}
 
 .result h2 {{
@@ -448,10 +603,11 @@ textarea:focus {{
 
 .answer {{
     background: #f8fafc;
-    padding: 25px;
+    padding: 28px;
     border-radius: 12px;
     line-height: 1.8;
     white-space: pre-wrap;
+    font-size: 15px;
 }}
 
 .features {{
@@ -544,7 +700,7 @@ Explore India with <span>AI</span>
 </h1>
 
 <p>
-Discover tourist places, historical destinations,
+Discover tourist destinations, historical places,
 natural attractions and travel experiences across
 Indian states with your intelligent tourism assistant.
 </p>
@@ -580,38 +736,38 @@ Ask your Tourism Question
 
 <textarea
 id="question"
-placeholder="Example: What are the best tourist places to visit in Telangana?"
+placeholder="Example: What are the best tourist places to visit in Andhra Pradesh?"
 ></textarea>
 
 
 <div class="quick">
 
-<button onclick="quick('Best tourist places to visit')">
-🏛️ Tourist Places
+<button onclick="quick('Give me tourist places to visit')">
+Tourist Places
 </button>
 
-<button onclick="quick('Tell me the historical places to visit')">
-🏰 Historical
+<button onclick="quick('Give me historical places to visit')">
+Historical
 </button>
 
 <button onclick="quick('Suggest natural and scenic places')">
-🌄 Nature
+Nature
 </button>
 
 <button onclick="quick('Create a 3 day travel itinerary')">
-🗺️ Itinerary
+Itinerary
 </button>
 
 </div>
 
 
 <button class="ask" onclick="askAI()">
-✨ Ask Tourism AI
+Ask Tourism AI
 </button>
 
 
 <div class="loading" id="loading">
-✈️ Finding tourism recommendations...
+Finding accurate tourism recommendations...
 </div>
 
 
@@ -642,11 +798,13 @@ Your AI Travel Assistant
 
 <div class="feature">
 
-<h3>📍 State-Based Tourism</h3>
+<h3>
+State-Based Tourism
+</h3>
 
 <p>
-Select an Indian state and discover destinations
-located within that state.
+Select an Indian state and discover suitable
+tourist destinations within that state.
 </p>
 
 </div>
@@ -654,11 +812,13 @@ located within that state.
 
 <div class="feature">
 
-<h3>🧠 AI Recommendations</h3>
+<h3>
+AI Recommendations
+</h3>
 
 <p>
-Ask questions naturally and receive tourism
-recommendations from the AI assistant.
+Ask natural-language questions and receive
+organized tourism information.
 </p>
 
 </div>
@@ -666,11 +826,13 @@ recommendations from the AI assistant.
 
 <div class="feature">
 
-<h3>🗺️ Trip Planning</h3>
+<h3>
+Travel Planning
+</h3>
 
 <p>
-Create travel itineraries and plan your visit
-according to your requirements.
+Create practical multi-day travel itineraries
+for your selected Indian state.
 </p>
 
 </div>
@@ -772,7 +934,8 @@ async function askAI() {{
 
 
         answer.textContent =
-            data.answer || "No response received.";
+            data.answer ||
+            "No tourism information was returned.";
 
 
         result.style.display = "block";
@@ -813,7 +976,8 @@ def health():
 
     return {
         "status": "healthy",
-        "service": "Indian Tourism AI Agent"
+        "service": "Indian Tourism AI Agent",
+        "version": "3.0"
     }
 
 
