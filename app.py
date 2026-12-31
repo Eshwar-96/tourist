@@ -1,39 +1,40 @@
-        result.style.display = 'block';
-      } finally {
-        loading.style.display = 'none';
-        button.disabled = false;
-        button.textContent = 'Explore with AI  →';
-      }
-    }
+import os
+import html
 
-    document.getElementById('question').addEventListener('keydown', function(event) {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') askAI();
-    });
-  </script>
-</body>
-</html>"""
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
-    return HTMLResponse(page.replace("__OPTIONS__", options))
+from langserve import add_routes
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain.agents import create_agent
 
 
 # ============================================================
-# HEALTH CHECK
+# GEMINI MODEL
 # ============================================================
 
-@app.get("/health")
-def health():
-    return {
-        "status": "healthy",
-        "service": "Indian Tourism AI Agent",
-        "version": "3.0"
-    }
+model = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash",
+    temperature=0.2
+)
 
 
 # ============================================================
-# START SERVER
+# TOURISM AGENT SYSTEM PROMPT
 # ============================================================
 
-if __name__ == "__main__":
-    import uvicorn
-    port = int(os.environ.get("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+system_prompt = """
+You are an Indian Tourism AI Assistant.
+
+Your main purpose is to recommend and explain tourist places
+within the Indian state specified by the user.
+
+IMPORTANT RESPONSE RULES:
+
+1. Always focus on the Indian state selected or mentioned by the user.
+
+2. Recommend only places that are located in that state.
+
+3. Accuracy is extremely important. Do not invent tourist places,
+   attractions, locations or facts.
